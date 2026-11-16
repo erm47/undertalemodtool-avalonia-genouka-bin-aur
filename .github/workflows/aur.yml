@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: GPL-3.0-only
+#
+# Validate the PKGBUILD on real Arch, then (only when explicitly enabled) hand
+# it to KSXGitHub/github-actions-deploy-aur to update the AUR package.
+#
+# Publishing is double-gated on purpose:
+#   1. the run must be workflow_dispatch with inputs.publish == true, and
+#   2. the repository variable AUR_PUBLISH_ENABLED must be "true".
+#
+# The package is not registered on the AUR yet (no AUR account), so until that
+# changes this workflow can only validate.
+
+name: AUR
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Push PKGBUILD/.SRCINFO to the AUR (needs AUR_PUBLISH_ENABLED=true)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aur-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: build PKGBUILD on Arch
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git desktop-file-utils glibc gcc-libs icu fontconfig freetype2 \
+            libglvnd libx11 libxcb libxext libxrandr libxi libxcursor \
+            libxrender libxkbcommon libice libsm
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: .SRCINFO matches PKGBUILD
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser -u builder -- env HOME=/home/builder makepkg --printsrcinfo > /tmp/SRCINFO
+          diff -u .SRCINFO /tmp/SRCINFO
+
+      - name: makepkg (the actual AUR build)
+        run: |
+          runuser -u builder -- env HOME=/home/builder makepkg --noconfirm --cleanbuild --clean
+
+      - name: Show the built package
+        run: |
+          pacman -Qip ./*.pkg.tar.*
+          pacman -Qlp ./*.pkg.tar.*
+
+  publish:
+    name: push PKGBUILD + .SRCINFO to AUR
+    needs: validate
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      inputs.publish == true &&
+      vars.AUR_PUBLISH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Read pkgver
+        id: pkgver
+        run: |
+          version="$(sed -n 's/^pkgver=//p' PKGBUILD)"
+          [ -n "$version" ] || { echo "PKGBUILD has no pkgver" >&2; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Publish
+        uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050 # v4.2.0
+        with:
+          pkgname: undertalemodtool-avalonia-genouka-bin
+          pkgbuild: ./PKGBUILD
+          commit_username: ${{ secrets.AUR_USERNAME }}
+          commit_email: ${{ secrets.AUR_EMAIL }}
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: 'Update to ${{ steps.pkgver.outputs.version }}'
+          # The validate job above is the build test; the action only publishes.
+          test: 'false'
+          allow_empty_commits: 'false'

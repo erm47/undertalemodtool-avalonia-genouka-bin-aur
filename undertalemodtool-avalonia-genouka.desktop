@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=UndertaleModTool (Genouka)
+GenericName=GameMaker Modding Tool
+Comment=Edit, decompile and repack Undertale and other GameMaker games
+Exec=undertalemodtool-avalonia-genouka %f
+Icon=undertalemodtool-avalonia-genouka
+Terminal=false
+Categories=Development;
+Keywords=Undertale;Deltarune;GameMaker;mod;decompile;repack;
