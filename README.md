@@ -1,3 +1,5 @@
+# UNMAINTAINED PKGBUILD
+
 # undertalemodtool-avalonia-genouka-bin
 
 Arch Linux packaging for the **prebuilt Linux build** of
